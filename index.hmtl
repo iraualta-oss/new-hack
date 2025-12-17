@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Stickman Quiz Open World</title>
+<style>
+body { margin:0; overflow:hidden; font-family:Arial, sans-serif; }
+canvas { display:block; background:#a3d9a5; background-size:cover; }
+#stats { position:fixed; top:10px; left:10px; background:rgba(0,0,0,0.6); color:white; padding:10px; border-radius:8px; font-size:1em; display:none;}
+#quizModal { position:fixed; top:50%; left:50%; transform:translate(-50%,-50%); background:rgba(0,0,0,0.9); color:white; padding:20px; border-radius:10px; display:none; max-width:400px; width:90%; text-align:center;}
+#quizModal img { max-width:100%; margin-bottom:10px; border-radius:10px; }
+.optionBtn { display:block; margin:8px auto; padding:10px; width:80%; background-color:#ff9800; border:none; border-radius:5px; cursor:pointer; color:white; font-size:1em; }
+.optionBtn:hover { background-color:#e68900; }
+#joystick { position:fixed; bottom:50px; left:50px; width:100px; height:100px; background:rgba(255,255,255,0.2); border-radius:50%; touch-action:none; display:none; }
+#jumpBtn { position:fixed; bottom:50px; right:50px; width:80px; height:80px; background:rgba(255,165,0,0.7); border-radius:50%; font-size:1.2em; text-align:center; line-height:80px; user-select:none; touch-action:none; display:none; }
+#nameModal, #lobbyModal, #leaderboardModal { position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.85); display:flex; justify-content:center; align-items:center; color:white; font-size:1.2em; flex-direction:column;}
+#nameModal input, #lobbyModal button { padding:10px; font-size:1em; margin-top:10px; cursor:pointer;}
+#leaderboardModal { display:none; flex-direction:column; text-align:center; overflow:auto; max-height:80%; }
+</style>
+</head>
+<body>
+
+<audio id="bgMusic" src="https://cdn.pixabay.com/download/audio/2021/08/04/audio_0a7ff29d1d.mp3?filename=game-loop-epic-112131.mp3" loop autoplay></audio>
+<audio id="correctSFX" src="https://cdn.pixabay.com/download/audio/2021/08/04/audio_9d19e9f43b.mp3?filename=correct-1-92029.mp3"></audio>
+<audio id="wrongSFX" src="https://cdn.pixabay.com/download/audio/2021/08/04/audio_1f2f3c4d5.mp3?filename=wrong-1-92030.mp3"></audio>
+
+<canvas id="gameCanvas" width="1000" height="600"></canvas>
+<div id="stats">Score: 0 | Coins: 0</div>
+
+<!-- Input Name -->
+<div id="nameModal">
+    <div>Enter your name:</div>
+    <input type="text" id="playerNameInput" placeholder="Your name">
+    <button id="startGameBtn">Next</button>
+</div>
+
+<!-- Lobby -->
+<div id="lobbyModal">
+    <h2>Welcome, <span id="playerNameDisplay"></span></h2>
+    <button id="viewLeaderboardBtn">View Leaderboard</button>
+    <button id="enterGameBtn">Start Game</button>
+</div>
+
+<!-- Leaderboard -->
+<div id="leaderboardModal">
+    <h2>Leaderboard</h2>
+    <div id="leaderboardList"></div>
+    <button id="closeLeaderboardBtn">Close</button>
+</div>
+
+<!-- Quiz Modal -->
+<div id="quizModal">
+    <div id="quizQuestion"></div>
+    <img id="quizImage" src="">
+    <div id="quizOptions"></div>
+    <div id="quizScore"></div>
+</div>
+
+<div id="joystick"></div>
+<div id="jumpBtn">Jump</div>
+
+<script>
+// =================== Variables ===================
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+
+let playerName = '';
+let score = 0, coins = 0;
+const MAX_SCORE = 105;
+const PASS_SCORE = 55;
+const POINT_PER_CORRECT = 21; // 105 ÷ 5 soal
+
+let stickman = {x:50, y:500, width:20, height:40, speed:4, vy:0, onGround:true, walking:false};
+const gravity = 0.5;
+let keys = {};
+
+// UI Elements
+const statsEl = document.getElementById('stats');
+const nameModal = document.getElementById('nameModal');
+const playerNameInput = document.getElementById('playerNameInput');
+const startGameBtn = document.getElementById('startGameBtn');
+const lobbyModal = document.getElementById('lobbyModal');
+const playerNameDisplay = document.getElementById('playerNameDisplay');
+const viewLeaderboardBtn = document.getElementById('viewLeaderboardBtn');
+const enterGameBtn = document.getElementById('enterGameBtn');
+const leaderboardModal = document.getElementById('leaderboardModal');
+const leaderboardList = document.getElementById('leaderboardList');
+const closeLeaderboardBtn = document.getElementById('closeLeaderboardBtn');
+const quizModal = document.getElementById('quizModal');
+const quizQuestion = document.getElementById('quizQuestion');
+const quizImage = document.getElementById('quizImage');
+const quizOptions = document.getElementById('quizOptions');
+const quizScore = document.getElementById('quizScore');
+const joystick = document.getElementById('joystick');
+const jumpBtn = document.getElementById('jumpBtn');
+
+// =================== Buildings ===================
+const buildings = [
+    {x:200,y:450,width:80,height:150,color:'brown', theme:"Fruits"},
+    {x:350,y:450,width:80,height:150,color:'green', theme:"Drinks"},
+    {x:500,y:450,width:80,height:150,color:'blue', theme:"Textures"},
+    {x:650,y:450,width:80,height:150,color:'red', theme:"Food Types"},
+    {x:800,y:450,width:80,height:150,color:'purple', theme:"Desserts"},
+    {x:950,y:450,width:80,height:150,color:'orange', theme:"Food Flavors"}
+];
+
+// Backgrounds per building
+const backgroundGedung = {
+    "Fruits":"url('https://images.unsplash.com/photo-1574226516831-e1dff420e42e?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&w=1080')",
+    "Drinks":"url('https://images.unsplash.com/photo-1563298723-dcfebaa392e3?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&w=1080')",
+    "Textures":"url('https://images.unsplash.com/photo-1606756793252-30106de1e6de?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&w=1080')",
+    "Food Types":"url('https://images.unsplash.com/photo-1562003388-2a0e6f35b3b2?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&w=1080')",
+    "Desserts":"url('https://images.unsplash.com/photo-1606755962770-3a2e3a28f57f?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&w=1080')",
+    "Food Flavors":"url('https://images.unsplash.com/photo-1504754524776-8f4f37790ca0?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&w=1080')"
+};
+
+// =================== Quiz Data (5 soal per gedung, semua soal beda + gambar unik) ===================
+const quizData = {
+"Fruits":[
+{question:"Which fruit is red?", image:"https://upload.wikimedia.org/wikipedia/commons/1/15/Red_Apple.jpg", options:["Apple","Banana","Cherry","Orange"], answer:"Apple"},
+{question:"Which fruit is yellow?", image:"https://upload.wikimedia.org/wikipedia/commons/8/8a/Banana-Single.jpg", options:["Apple","Banana","Cherry","Orange"], answer:"Banana"},
+{question:"Which fruit is small and red?", image:"https://upload.wikimedia.org/wikipedia/commons/b/bb/Cherry_Stella444.jpg", options:["Apple","Cherry","Strawberry","Orange"], answer:"Cherry"},
+{question:"Which fruit is orange?", image:"https://upload.wikimedia.org/wikipedia/commons/c/c4/Orange-Fruit-Pieces.jpg", options:["Apple","Banana","Cherry","Orange"], answer:"Orange"},
+{question:"Which fruit is green?", image:"https://upload.wikimedia.org/wikipedia/commons/e/e3/Green_grapes.jpg", options:["Apple","Banana","Grapes","Orange"], answer:"Grapes"}
+],
+"Drinks":[
+{question:"Which drink is made from leaves?", image:"https://upload.wikimedia.org/wikipedia/commons/2/29/Iced_Tea_in_glass.jpg", options:["Tea","Coffee","Milk","Juice"], answer:"Tea"},
+{question:"Which drink is white and dairy?", image:"https://upload.wikimedia.org/wikipedia/commons/1/1b/Glass_of_milk.jpg", options:["Water","Milk","Juice","Tea"], answer:"Milk"},
+{question:"Which drink is red fruit juice?", image:"https://upload.wikimedia.org/wikipedia/commons/f/fd/Cranberry_juice.jpg", options:["Apple Juice","Cranberry Juice","Tea","Coffee"], answer:"Cranberry Juice"},
+{question:"Which drink is sparkling?", image:"https://upload.wikimedia.org/wikipedia/commons/8/84/Sparkling_water_glass.jpg", options:["Water","Sparkling Water","Juice","Milk"], answer:"Sparkling Water"},
+{question:"Which drink is coffee?", image:"https://upload.wikimedia.org/wikipedia/commons/4/45/A_small_cup_of_coffee.JPG", options:["Coffee","Tea","Milk","Juice"], answer:"Coffee"}
+],
+"Textures":[
+{question:"Which texture is soft?", image:"https://images.unsplash.com/photo-1598511725040-771fe12bb5e1", options:["Soft","Crunchy","Hard","Chewy"], answer:"Soft"},
+{question:"Which texture is crunchy?", image:"https://images.unsplash.com/photo-1617196032338-ff6097ccbf0f", options:["Soft","Crunchy","Hard","Chewy"], answer:"Crunchy"},
+{question:"Which texture is hard?", image:"https://images.unsplash.com/photo-1600185360651-dbdc3be8e045", options:["Soft","Crunchy","Hard","Chewy"], answer:"Hard"},
+{question:"Which texture is chewy?", image:"https://images.unsplash.com/photo-1620084398634-02f3dbd4a9b2", options:["Soft","Crunchy","Hard","Chewy"], answer:"Chewy"},
+{question:"Which texture is smooth?", image:"https://images.unsplash.com/photo-1581091012184-4b7c0d8e56f7", options:["Smooth","Rough","Hard","Chewy"], answer:"Smooth"}
+]
+};
+
+// =================== Current Quiz ===================
+let currentQuizTheme = null;
+let currentQuestionIndex = 0;
+
+// =================== Functions ===================
+function updateStats(){ statsEl.textContent = `Score: ${score} | Coins: ${coins}`; }
+function saveScore(){
+    let leaderboard = JSON.parse(localStorage.getItem('leaderboard')||'[]');
+    let existing = leaderboard.find(p=>p.name===playerName);
+    if(existing){ existing.score = score; } else{ leaderboard.push({name:playerName, score:score}); }
+    localStorage.setItem('leaderboard', JSON.stringify(leaderboard));
+}
+function loadLeaderboard(){
+    let leaderboard = JSON.parse(localStorage.getItem('leaderboard')||'[]');
+    leaderboard.sort((a,b)=>b.score-a.score);
+    leaderboardList.innerHTML='';
+    leaderboard.forEach(p=>{ leaderboardList.innerHTML+=`${p.name}: ${p.score}<br>`; });
+}
+
+// =================== Start Game ===================
+startGameBtn.onclick = ()=>{
+    if(playerNameInput.value.trim()!==''){
+        playerName = playerNameInput.value.trim();
+        nameModal.style.display='none';
+        lobbyModal.style.display='flex';
+        playerNameDisplay.textContent = playerName;
+        loadLeaderboard();
+    }
+};
+viewLeaderboardBtn.onclick = ()=>{ leaderboardModal.style.display='flex'; loadLeaderboard(); }
+enterGameBtn.onclick = ()=>{
+    lobbyModal.style.display='none';
+    canvas.style.display='block';
+    statsEl.style.display='block';
+    if('ontouchstart' in window){
+        joystick.style.display='block';
+        jumpBtn.style.display='block';
+    }
+};
+closeLeaderboardBtn.onclick = ()=>{ leaderboardModal.style.display='none'; }
+
+// =================== Draw Functions ===================
+function drawStickman(){
+    ctx.fillStyle='black';
+    ctx.fillRect(stickman.x, stickman.y, stickman.width, stickman.height);
+    ctx.beginPath();
+    ctx.arc(stickman.x+stickman.width/2, stickman.y-10,10,0,Math.PI*2);
+    ctx.fill();
+}
+function drawBuildings(){ buildings.forEach(b=>{ ctx.fillStyle=b.color; ctx.fillRect(b.x,b.y,b.width,b.height); }); }
+function drawLighting(){
+    const gradient = ctx.createRadialGradient(stickman.x+stickman.width/2, stickman.y+stickman.height/2,0, stickman.x+stickman.width/2, stickman.y+stickman.height/2,150);
+    gradient.addColorStop(0,'rgba(255,255,255,0.4)');
+    gradient.addColorStop(1,'rgba(0,0,0,0.6)');
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0,0,canvas.width,canvas.height);
+}
+
+// =================== Quiz Functions ===================
+function checkBuildingCollision(){
+    for(let b of buildings){
+        if(stickman.x+stickman.width>b.x && stickman.x<b.x+b.width &&
+           stickman.y+stickman.height>b.y && stickman.y<b.y+b.height){
+               if(currentQuizTheme===null){ showQuiz(b.theme); currentQuizTheme=b.theme; }
+        }
+    }
+}
+function showQuiz(theme){
+    canvas.style.backgroundImage = backgroundGedung[theme];
+    canvas.style.display='none';
+    quizModal.style.display='block';
+    currentQuestionIndex=0;
+    displayQuestion(theme);
+}
+function displayQuestion(theme){
+    const quizTheme = quizData[theme];
+    if(currentQuestionIndex<quizTheme.length){
+        const q = quizTheme[currentQuestionIndex];
+        quizQuestion.textContent = `(${currentQuestionIndex+1}/${quizTheme.length}) ${q.question}`;
+        quizImage.src = q.image;
+        quizOptions.innerHTML='';
+        q.options.forEach(opt=>{
+            const btn=document.createElement('button');
+            btn.textContent=opt; btn.className='optionBtn';
+            btn.onclick = ()=>{
+                if(opt===q.answer){
+                    score += POINT_PER_CORRECT;
+                    coins += POINT_PER_CORRECT;
+                    if(score>MAX_SCORE) score = MAX_SCORE;
+                    updateStats();
+                    document.getElementById('correctSFX').play();
+                } else { document.getElementById('wrongSFX').play(); }
+                currentQuestionIndex++; displayQuestion(theme);
+            };
+            quizOptions.appendChild(btn);
+        });
+    } else {
+        quizQuestion.textContent=`Quiz "${theme}" Finished!`;
+        quizOptions.innerHTML='';
+        quizScore.textContent = score>=PASS_SCORE ? `Score: ${score} | Passed` : `Score: ${score} | Not Passed`;
+        currentQuizTheme=null;
+        saveScore();
+        setTimeout(()=>{
+            quizModal.style.display='none';
+            canvas.style.display='block';
+        },1000);
+    }
+}
+
+// =================== Game Loop ===================
+document.addEventListener('keydown', e=>keys[e.key.toLowerCase()]=true);
+document.addEventListener('keyup', e=>keys[e.key.toLowerCase()]=false);
+
+function gameLoop(){
+    // move PC
+    stickman.walking=false;
+    if(keys['a']){ stickman.x-=stickman.speed; stickman.walking=true;}
+    if(keys['d']){ stickman.x+=stickman.speed; stickman.walking=true;}
+    if(keys['w']){ stickman.y-=stickman.speed; stickman.walking=true;}
+    if(keys['s']){ stickman.y+=stickman.speed; stickman.walking=true;}
+    if(keys[' '] && stickman.onGround){ stickman.vy=-10; stickman.onGround=false;}
+
+    // physics
+    stickman.vy+=gravity; stickman.y+=stickman.vy;
+    if(stickman.y>500){ stickman.y=500; stickman.vy=0; stickman.onGround=true; }
+
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+    drawBuildings();
+    drawStickman();
+    drawLighting();
+    checkBuildingCollision();
+
+    requestAnimationFrame(gameLoop);
+}
+gameLoop();
+
+// =================== Auto-save ===================
+setInterval(()=>{ if(playerName){ saveScore(); loadLeaderboard(); } },60000);
+</script>
+</body>
+</html>
+
